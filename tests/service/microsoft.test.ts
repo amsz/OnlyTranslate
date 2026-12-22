@@ -104,4 +104,23 @@ describe('Microsoft service adapter', () => {
     await expect(microsoft({ origin: 'Hello', targetLang: 'zh-Hans' }))
       .rejects.toThrow('runtime.microsoftInvalidResponse: missing translated text')
   })
+
+  it('supports native array batch translation requests', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => [
+        { translations: [{ text: '你好 &amp; 世界' }] },
+        { translations: [{ text: '再见' }] },
+      ],
+    })
+
+    await expect(microsoft({
+      type: 'BATCH_TRANSLATION',
+      origins: ['Hello & world', 'Goodbye'],
+      targetLang: 'zh-Hans',
+    })).resolves.toEqual(['你好 & 世界', '再见'])
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(JSON.parse(init.body as string)).toEqual(['Hello &amp; world', 'Goodbye'])
+  })
 })

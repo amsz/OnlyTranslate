@@ -1,5 +1,6 @@
 import {config} from "@/entrypoints/utils/config";
 import {t} from "@/entrypoints/utils/i18n";
+import { isBatchTranslationMessage } from "./batch";
 import { assertSingleTranslationMessage } from "./types";
 import type { TranslationServiceMessage, TranslationServiceResult } from "./types";
 
@@ -27,7 +28,9 @@ function decodePlainText(value: string): string {
 }
 
 async function microsoft(message: TranslationServiceMessage): Promise<TranslationServiceResult> {
-    assertSingleTranslationMessage(message);
+    const isBatch = isBatchTranslationMessage(message);
+    if (!isBatch) assertSingleTranslationMessage(message);
+    const origins = isBatch ? message.origins : [message.origin];
     // Short snippets are frequently misclassified by franc-min as ISO 639-3 codes
     // that this endpoint does not accept. In automatic mode, let Microsoft detect
     // the source language instead of forwarding the per-snippet detection result.
@@ -42,7 +45,7 @@ async function microsoft(message: TranslationServiceMessage): Promise<Translatio
             headers: {
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify([escapePlainText(message.origin)]),
+            body: JSON.stringify(origins.map(escapePlainText)),
         });
     } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
@@ -62,19 +65,22 @@ async function microsoft(message: TranslationServiceMessage): Promise<Translatio
 
     try {
         const result = await resp.json() as unknown;
-        if (!Array.isArray(result) || result.length !== 1) {
-            throw new Error('expected exactly one translation result');
+        if (!Array.isArray(result) || result.length !== origins.length) {
+            throw new Error(`expected ${origins.length} translation result(s)`);
         }
 
-        const translations = (result[0] as { translations?: unknown })?.translations;
-        const translatedText = Array.isArray(translations)
-            ? (translations[0] as { text?: unknown } | undefined)?.text
-            : undefined;
-        if (typeof translatedText !== 'string') {
-            throw new Error('missing translated text');
-        }
+        const translatedList = result.map((item) => {
+            const translations = (item as { translations?: unknown })?.translations;
+            const translatedText = Array.isArray(translations)
+                ? (translations[0] as { text?: unknown } | undefined)?.text
+                : undefined;
+            if (typeof translatedText !== 'string') {
+                throw new Error('missing translated text');
+            }
+            return decodePlainText(translatedText);
+        });
 
-        return decodePlainText(translatedText);
+        return isBatch ? translatedList : translatedList[0];
     } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         throw new Error(`${t('runtime.microsoftInvalidResponse')}: ${detail}`, { cause: error });

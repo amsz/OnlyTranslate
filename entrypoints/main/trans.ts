@@ -19,7 +19,6 @@ import { afterBilingualAppendCompatFn } from "@/entrypoints/main/compat";
 import { getMainDomain } from "@/entrypoints/utils/domain";
 import { siteProfiles } from '@/entrypoints/main/siteProfiles';
 import { config } from "@/entrypoints/utils/config";
-import { getBackgroundTranslationSlotLimit } from "@/entrypoints/utils/translateQueue";
 import {
     isTranslationCancelledError,
     isExtensionContextInvalidatedError,
@@ -82,12 +81,9 @@ import { encodeInlineLinkRequest, getSmartInlineLinkPolicy, getSmartInlineLinkRe
 const DYNAMIC_MUTATION_ATTRIBUTES = ['class', 'style', 'hidden', 'aria-hidden', 'aria-expanded', 'open', 'translate', 'contenteditable', 'role', 'aria-level'];
 const PRIMARY_HEADING_SELECTOR = 'h1, [role="heading"][aria-level="1"]';
 const ACTIVE_TRANSLATION_STATUS_SELECTOR = '.only-translate-loading, .only-translate-failure, .only-translate-retry-wrapper';
-const BACKGROUND_TRANSLATION_START_DELAY = 1000;
-const BACKGROUND_TRANSLATION_INTERVAL = 250;
 
 const translationState = {
     hoverTimer: undefined as ReturnType<typeof setTimeout> | undefined,
-    backgroundTimer: null as ReturnType<typeof setTimeout> | null,
     htmlSet: new Set<string>(),
     originalContents: new Map<string, string>(),
     isAutoTranslating: false,
@@ -147,13 +143,6 @@ function clearHoverTimer(): void {
     if (translationState.hoverTimer !== undefined) {
         clearTimeout(translationState.hoverTimer);
         translationState.hoverTimer = undefined;
-    }
-}
-
-function clearBackgroundTranslationTimer(): void {
-    if (translationState.backgroundTimer !== null) {
-        clearTimeout(translationState.backgroundTimer);
-        translationState.backgroundTimer = null;
     }
 }
 
@@ -231,7 +220,6 @@ function stopForInvalidatedExtensionContext(error: unknown, failedNode: HTMLElem
     translationState.targetCollectionController?.abort();
     translationState.targetCollectionController = null;
     clearHoverTimer();
-    clearBackgroundTranslationTimer();
     clearDynamicScanTimer();
     translationState.observer?.disconnect();
     translationState.observer = null;
@@ -474,7 +462,6 @@ export function restoreOriginalContent() {
     translationState.titleMutationObserver = null;
     removeShadowRootListeners();
     clearDynamicScanTimer();
-    clearBackgroundTranslationTimer();
     clearNavigationRestartTimer();
     const tempStyleElements = querySelectorAllComposed('style[data-fr-temp-style]', translationState.shadowRoots);
     tempStyleElements.forEach(el => el.remove());
@@ -718,67 +705,44 @@ async function startAutoTranslation(
         return translation.finally(() => settleTarget(node, initialTicket));
     };
 
-    // 创建观察器
+    const prioritizeIntersectingEntries = (entries: IntersectionObserverEntry[]): IntersectionObserverEntry[] => {
+        const intersecting = entries.filter(entry => entry.isIntersecting);
+        if (intersecting.length <= 1) return intersecting;
+        const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 800;
+        const getRect = (entry: IntersectionObserverEntry) => entry.boundingClientRect ?? entry.target.getBoundingClientRect();
+        const getRank = (rect: DOMRectReadOnly): number => {
+            // 0: 当前屏幕可见区域内；1: 屏幕下方预加载区；2: 屏幕上方已滚过区域
+            if (rect.bottom > 0 && rect.top < viewportHeight) return 0;
+            if (rect.top >= viewportHeight) return 1;
+            return 2;
+        };
+        return intersecting.sort((a, b) => {
+            const rectA = getRect(a);
+            const rectB = getRect(b);
+            const rankDiff = getRank(rectA) - getRank(rectB);
+            return rankDiff !== 0 ? rankDiff : rectA.top - rectB.top;
+        });
+    };
+
+    // 创建观察器：按需仅翻译进入可视区及上下 600px 预加载范围内的段落，且真视口内段落优先出字
     translationState.observer = new IntersectionObserver((entries, activeObserver) => {
-        entries.forEach(entry => {
-            if (entry.isIntersecting && isCurrentSession()) {
-                void translateAutoTarget(entry.target, activeObserver, { allowBatch: true, priority: 'high' });
-            }
+        if (!isCurrentSession()) return;
+        prioritizeIntersectingEntries(entries).forEach(entry => {
+            void translateAutoTarget(entry.target, activeObserver, { allowBatch: true, priority: 'high' });
         });
     }, {
         root: null,
-        rootMargin: '400px',
-        threshold: 0.1 // 只要进入近可视区域就开始翻译
+        rootMargin: '600px',
+        threshold: 0.1 // 进入可视区域及预加载缓冲区时开始翻译
     });
 
-    // 开始观察所有节点，让首屏内容优先进入翻译队列；支持 batch 的服务仍可合并同一批可视节点。
+    // 开始观察所有节点，按需触发可视区翻译；支持 batch 的服务仍可合并同一批可视节点。
     const observeAutoNode = (node: Element): void => {
         const parent = ariaHiddenAncestor?.(node);
         if (parent && parent === node.parentElement) checkedVisibilityTargets.add(node);
         translationState.observer?.observe(node);
     };
     nodes.forEach(observeAutoNode);
-
-    let backgroundCursor = 0;
-    let activeBackgroundAutoTranslations = 0;
-    const takeNextBackgroundNode = (): Element | null => {
-        while (backgroundCursor < nodes.length) {
-            const node = nodes[backgroundCursor++];
-            if (node instanceof HTMLElement && node.isConnected && !node.hasAttribute(TRANSLATED_ATTR)) {
-                return node;
-            }
-            if (!node.isConnected || !(node instanceof HTMLElement)) settleTarget(node);
-        }
-        return null;
-    };
-
-    const scheduleBackgroundTranslation = (delay = BACKGROUND_TRANSLATION_INTERVAL): void => {
-        if (!isCurrentSession() || translationState.backgroundTimer !== null) return;
-        translationState.backgroundTimer = setTimeout(runBackgroundTranslation, delay);
-    };
-
-    const runBackgroundTranslation = (): void => {
-        if (!isCurrentSession()) return;
-        translationState.backgroundTimer = null;
-
-        while (activeBackgroundAutoTranslations < getBackgroundTranslationSlotLimit()) {
-            const node = takeNextBackgroundNode();
-            if (!node) return;
-
-            activeBackgroundAutoTranslations++;
-            void translateAutoTarget(node, translationState.observer ?? undefined, {
-                allowBatch: true,
-                priority: 'background'
-            }).finally(() => {
-                activeBackgroundAutoTranslations--;
-                if (isCurrentSession()) {
-                    scheduleBackgroundTranslation();
-                }
-            });
-        }
-    };
-
-    scheduleBackgroundTranslation(BACKGROUND_TRANSLATION_START_DELAY);
 
     const smartInlineLinks = getSmartInlineLinkPolicy(scope);
     const inlineLinkAttributes = ['href', 'target', 'rel'];
@@ -793,7 +757,6 @@ async function startAutoTranslation(
             }
             observeAutoNode(node);
         });
-        if (newNodes.length > 0) scheduleBackgroundTranslation();
     };
 
     const refreshTranslatedHost = (host: HTMLElement): void => {
@@ -823,7 +786,6 @@ async function startAutoTranslation(
             const index = nodes.indexOf(host);
             if (index >= 0) {
                 nodes.splice(index, 1);
-                if (index < backgroundCursor) backgroundCursor--;
             }
         });
     };

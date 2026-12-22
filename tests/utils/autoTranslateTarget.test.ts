@@ -590,10 +590,19 @@ describe('resolveAutoTranslateTarget behavior', () => {
     }
   })
 
-  it('starts non-visible initial targets as one-at-a-time background translations', async () => {
+  it('only translates targets when they enter the viewport instead of preheating off-screen paragraphs', async () => {
     vi.useFakeTimers()
-    class PassiveIntersectionObserver {
-      observe() {}
+    let observerCallback: IntersectionObserverCallback | undefined
+    let observerInstance: ControlledIntersectionObserver | undefined
+    const observedTargets: Element[] = []
+    class ControlledIntersectionObserver {
+      constructor(callback: IntersectionObserverCallback) {
+        observerCallback = callback
+        observerInstance = this
+      }
+      observe(target: Element) {
+        observedTargets.push(target)
+      }
       unobserve() {}
       disconnect() {}
       takeRecords() {
@@ -608,141 +617,98 @@ describe('resolveAutoTranslateTarget behavior', () => {
       }
     }
 
-    let resolveTranslation!: (value: string) => void
-    mockConfig.maxConcurrentTranslations = 3
     mockCanUseBatchTranslationForCurrentConfig.mockReturnValue(true)
-    vi.stubGlobal('IntersectionObserver', PassiveIntersectionObserver)
+    vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
     vi.stubGlobal('MutationObserver', NoopMutationObserver)
-    vi.mocked(translateText).mockReturnValue(new Promise(resolve => {
-      resolveTranslation = resolve
-    }))
+    vi.mocked(translateText).mockResolvedValue('可视区译文')
     document.body.innerHTML = `
       <main>
         <article>
-          <h1>Background Translation Queue</h1>
-          <p>The first hidden paragraph can be translated after visible work is idle.</p>
-          <p>The second hidden paragraph waits until the first background task finishes.</p>
+          <h1>Viewport Only Translation</h1>
+          <p id="visible-paragraph">This paragraph enters the viewport and should be translated on demand.</p>
+          <p id="offscreen-paragraph">This off-screen paragraph should stay untranslated until scrolled into view.</p>
         </article>
       </main>
     `
 
     try {
       autoTranslateEnglishPage('smart')
-      await vi.advanceTimersByTimeAsync(1000)
+      await vi.advanceTimersByTimeAsync(3000)
 
-      const backgroundCalls = vi.mocked(translateText).mock.calls.filter(([, , options]) => {
-        return options?.priority === 'background'
-      })
-      expect(backgroundCalls).toHaveLength(1)
-      expect(backgroundCalls[0][2]).toMatchObject({
+      expect(vi.mocked(translateText)).not.toHaveBeenCalled()
+      expect(observedTargets.length).toBeGreaterThanOrEqual(2)
+
+      const visibleParagraph = document.getElementById('visible-paragraph')!
+      observerCallback?.([
+        { target: visibleParagraph, isIntersecting: true } as unknown as IntersectionObserverEntry
+      ], observerInstance as unknown as IntersectionObserver)
+      await vi.advanceTimersByTimeAsync(50)
+
+      expect(vi.mocked(translateText)).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(translateText).mock.calls[0][0]).toContain('enters the viewport')
+      expect(vi.mocked(translateText).mock.calls[0][2]).toMatchObject({
         allowBatch: true,
-        priority: 'background'
+        priority: 'high'
       })
-
-      await vi.advanceTimersByTimeAsync(1000)
-      expect(vi.mocked(translateText).mock.calls.filter(([, , options]) => {
-        return options?.priority === 'background'
-      })).toHaveLength(1)
-
-      resolveTranslation('后台译文')
-      await vi.advanceTimersByTimeAsync(250)
-
-      expect(vi.mocked(translateText).mock.calls.filter(([, , options]) => {
-        return options?.priority === 'background'
-      })).toHaveLength(2)
     } finally {
       restoreOriginalContent()
       vi.useRealTimers()
     }
   })
 
-  it('submits background translations even while foreground work is active', async () => {
+  it('prioritizes in-viewport paragraphs ahead of below- and above-viewport preload entries', async () => {
     vi.useFakeTimers()
-    class PassiveIntersectionObserver {
+    let observerCallback: IntersectionObserverCallback | undefined
+    let observerInstance: ControlledIntersectionObserver | undefined
+    class ControlledIntersectionObserver {
+      constructor(callback: IntersectionObserverCallback) {
+        observerCallback = callback
+        observerInstance = this
+      }
       observe() {}
       unobserve() {}
       disconnect() {}
-      takeRecords() {
-        return []
-      }
+      takeRecords() { return [] }
     }
     class NoopMutationObserver {
       observe() {}
       disconnect() {}
-      takeRecords() {
-        return []
-      }
+      takeRecords() { return [] }
     }
 
-    mockCanUseBatchTranslationForCurrentConfig.mockReturnValue(true)
-    mockHasForegroundTranslationWork.mockReturnValue(true)
-    vi.stubGlobal('IntersectionObserver', PassiveIntersectionObserver)
+    vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
     vi.stubGlobal('MutationObserver', NoopMutationObserver)
-    vi.mocked(translateText).mockResolvedValue('后台译文')
+    vi.mocked(translateText).mockResolvedValue('排序译文')
     document.body.innerHTML = `
       <main>
         <article>
-          <h1>Background Translation Priority</h1>
-          <p>The hidden paragraph should still enter the background queue.</p>
+          <h1>Viewport Priority Order</h1>
+          <p id="above-p">Above viewport paragraph that was already scrolled past.</p>
+          <p id="visible-p">Currently visible paragraph right in front of the reader.</p>
+          <p id="below-p">Below viewport paragraph coming up next during scrolling.</p>
         </article>
       </main>
     `
 
     try {
       autoTranslateEnglishPage('smart')
-      await vi.advanceTimersByTimeAsync(1000)
+      await vi.advanceTimersByTimeAsync(0)
+      const above = document.getElementById('above-p')!
+      const visible = document.getElementById('visible-p')!
+      const below = document.getElementById('below-p')!
 
-      expect(vi.mocked(translateText).mock.calls.some(([, , options]) => {
-        return options?.allowBatch === true && options.priority === 'background'
-      })).toBe(true)
-    } finally {
-      restoreOriginalContent()
-      vi.useRealTimers()
-    }
-  })
+      observerCallback?.([
+        { target: above, isIntersecting: true, boundingClientRect: { top: -220, bottom: -120 } } as unknown as IntersectionObserverEntry,
+        { target: below, isIntersecting: true, boundingClientRect: { top: 960, bottom: 1040 } } as unknown as IntersectionObserverEntry,
+        { target: visible, isIntersecting: true, boundingClientRect: { top: 120, bottom: 200 } } as unknown as IntersectionObserverEntry,
+      ], observerInstance as unknown as IntersectionObserver)
+      await vi.advanceTimersByTimeAsync(50)
 
-  it('submits multiple non-visible background translations with reserved foreground capacity', async () => {
-    vi.useFakeTimers()
-    class PassiveIntersectionObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-      takeRecords() {
-        return []
-      }
-    }
-    class NoopMutationObserver {
-      observe() {}
-      disconnect() {}
-      takeRecords() {
-        return []
-      }
-    }
-
-    mockCanUseBatchTranslationForCurrentConfig.mockReturnValue(true)
-    vi.stubGlobal('IntersectionObserver', PassiveIntersectionObserver)
-    vi.stubGlobal('MutationObserver', NoopMutationObserver)
-    vi.mocked(translateText).mockReturnValue(new Promise(() => {}))
-    document.body.innerHTML = `
-      <main>
-        <article>
-          <h1>Background Translation Window</h1>
-          <p>The first hidden paragraph should enter the background queue.</p>
-          <p>The second hidden paragraph should enter the background queue.</p>
-          <p>The third hidden paragraph should enter the background queue.</p>
-          <p>The fourth hidden paragraph should enter the background queue.</p>
-          <p>The fifth hidden paragraph should wait for a reserved foreground slot.</p>
-        </article>
-      </main>
-    `
-
-    try {
-      autoTranslateEnglishPage('smart')
-      await vi.advanceTimersByTimeAsync(1000)
-
-      expect(vi.mocked(translateText).mock.calls.filter(([, , options]) => {
-        return options?.priority === 'background'
-      })).toHaveLength(4)
+      expect(vi.mocked(translateText).mock.calls.map(([origin]) => origin)).toEqual([
+        'Currently visible paragraph right in front of the reader.',
+        'Below viewport paragraph coming up next during scrolling.',
+        'Above viewport paragraph that was already scrolled past.',
+      ])
     } finally {
       restoreOriginalContent()
       vi.useRealTimers()
@@ -3514,12 +3480,21 @@ describe('resolveAutoTranslateTarget behavior', () => {
     class RecordingIntersectionObserver {
       static observed = new Set<Element>()
       static immediate = true
-      constructor(private readonly callback: IntersectionObserverCallback) {}
+      static latest: RecordingIntersectionObserver | null = null
+      constructor(private readonly callback: IntersectionObserverCallback) {
+        RecordingIntersectionObserver.latest = this
+      }
       observe(target: Element) {
         RecordingIntersectionObserver.observed.add(target)
         if (RecordingIntersectionObserver.immediate) {
           this.callback([{ isIntersecting: true, target } as IntersectionObserverEntry], this as unknown as IntersectionObserver)
         }
+      }
+      static trigger(target: Element) {
+        RecordingIntersectionObserver.latest?.callback(
+          [{ isIntersecting: true, target } as IntersectionObserverEntry],
+          RecordingIntersectionObserver.latest as unknown as IntersectionObserver,
+        )
       }
       unobserve() {}
       disconnect() {}
@@ -3665,9 +3640,12 @@ describe('resolveAutoTranslateTarget behavior', () => {
         await startSession(false)
         expect(RecordingIntersectionObserver.observed).toContain(target)
         target.setAttribute(attribute, attribute === 'hidden' ? '' : '/t/foreign-topic/54321')
+        RecordingIntersectionObserver.trigger(target)
+        RecordingIntersectionObserver.trigger(document.getElementById('post-text')!)
         await vi.waitFor(() => expect(translateText).toHaveBeenCalled(), { timeout: 2500 })
         expect(titleRequests()).toBe(0)
         expect(target.hasAttribute(TRANSLATED_ATTR)).toBe(false)
+        RecordingIntersectionObserver.immediate = true
         if (original === null) target.removeAttribute(attribute)
         else target.setAttribute(attribute, original)
         await vi.waitFor(() => expect(titleRequests()).toBe(1), { timeout: 2500 })
@@ -5159,8 +5137,11 @@ describe('resolveAutoTranslateTarget behavior', () => {
 
   it('continues dynamic shadow-root work beyond the per-flush batch limit', async () => {
     vi.useFakeTimers()
-    class PassiveIntersectionObserver {
-      observe(_target: Element) {}
+    class ImmediateIntersectionObserver {
+      constructor(private readonly callback: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        this.callback([{ isIntersecting: true, target } as unknown as IntersectionObserverEntry], this as unknown as IntersectionObserver)
+      }
       unobserve() {}
       disconnect() {}
       takeRecords() { return [] }
@@ -5176,7 +5157,7 @@ describe('resolveAutoTranslateTarget behavior', () => {
       takeRecords() { return [] }
     }
 
-    vi.stubGlobal('IntersectionObserver', PassiveIntersectionObserver)
+    vi.stubGlobal('IntersectionObserver', ImmediateIntersectionObserver)
     vi.stubGlobal('MutationObserver', CapturingMutationObserver)
     vi.mocked(translateText).mockImplementation((origin: string) => Promise.resolve(`译文：${origin}`))
     document.body.innerHTML = `

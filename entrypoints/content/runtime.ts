@@ -85,7 +85,6 @@ export function startContentRuntime(_ctx: ContentScriptContext): ContentRuntimeL
     window,
     mount: () => {
       if (config.disableFloatingBall !== true) mountFloatingBall()
-      void requestFeature('onboarding')
     }
   })
 

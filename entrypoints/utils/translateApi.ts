@@ -56,6 +56,47 @@ const BATCH_TRANSLATION_SERVICES = new Set<string>([
 let cancellationGeneration = 0;
 const inFlightTranslations = new Map<string, Promise<string>>();
 let simulateRuntimeUnavailableOnce = false;
+const COUNT_PERSIST_INTERVAL_MS = 1000;
+let countPersistTimer: ReturnType<typeof setTimeout> | null = null;
+let hasPendingCountPersist = false;
+let countFlushListenersRegistered = false;
+
+export function flushPendingTranslationCount(): void {
+  if (countPersistTimer !== null) {
+    clearTimeout(countPersistTimer);
+    countPersistTimer = null;
+  }
+  if (!hasPendingCountPersist) return;
+  hasPendingCountPersist = false;
+  try {
+    void Promise.resolve(storage.setItem('local:config', JSON.stringify(config))).catch(() => undefined);
+  } catch {
+    // 扩展上下文失效时静默忽略计数持久化错误。
+  }
+}
+
+function registerCountFlushListeners(): void {
+  if (countFlushListenersRegistered) return;
+  countFlushListenersRegistered = true;
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', flushPendingTranslationCount);
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushPendingTranslationCount();
+    });
+  }
+}
+
+function scheduleTranslationCountPersist(): void {
+  hasPendingCountPersist = true;
+  registerCountFlushListeners();
+  if (countPersistTimer !== null) return;
+  countPersistTimer = setTimeout(() => {
+    countPersistTimer = null;
+    flushPendingTranslationCount();
+  }, COUNT_PERSIST_INTERVAL_MS);
+}
 
 export function simulateNextRuntimeUnavailableForDebug(): void {
   simulateRuntimeUnavailableOnce = true;
@@ -294,8 +335,9 @@ function supportsBatchTranslation(): boolean {
 }
 
 export function canUseBatchTranslationForCurrentConfig(allowBatch: boolean | undefined = true): boolean {
-  return Boolean(allowBatch)
-    && servicesType.isAI(config.service)
+  if (!allowBatch) return false;
+  if (config.service === services.microsoft) return true;
+  return servicesType.isAI(config.service)
     && supportsBatchTranslation()
     && isDefaultPromptForBatch();
 }
@@ -479,10 +521,9 @@ export async function translateText(
     }
   }
 
-  // 增加翻译计数
+  // 增加翻译计数并合并持久化，避免整页翻译期间高频写 storage 引发跨标签页广播风暴
   config.count++;
-  // 保存配置以确保计数持久化
-  storage.setItem('local:config', JSON.stringify(config));
+  scheduleTranslationCountPersist();
 
   const requestGeneration = cancellationGeneration;
 
@@ -563,6 +604,10 @@ export async function translateText(
     }, { priority });
   };
 
+  const batchOptions = config.service === services.microsoft
+    ? { maxItems: 8, maxCharacters: 5000 }
+    : undefined;
+
   // 可独立取消的交互请求不进入延迟批处理，确保取消后不会留下待发送的批次。
   const translationPromise = !signal && shouldUseBatchTranslation(allowBatch, safeOrigin)
     ? enqueueBatchTranslation({
@@ -571,7 +616,7 @@ export async function translateText(
       executeBatch: executeBatchTranslation,
       executeSingle: executeSingleTranslation,
       priority
-    })
+    }, batchOptions)
     : executeSingleTranslation(safeOrigin);
 
   const cacheAwarePromise = translationPromise.then(result => {

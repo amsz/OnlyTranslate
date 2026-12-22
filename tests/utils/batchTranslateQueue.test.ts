@@ -32,7 +32,7 @@ describe('batch translation queue', () => {
       executeSingle
     })
 
-    await vi.advanceTimersByTimeAsync(39)
+    await vi.advanceTimersByTimeAsync(19)
     expect(executeBatch).not.toHaveBeenCalled()
 
     await vi.advanceTimersByTimeAsync(1)
@@ -43,7 +43,7 @@ describe('batch translation queue', () => {
     expect(executeSingle).not.toHaveBeenCalled()
   })
 
-  it('keeps a rolling window for staggered compatible requests', async () => {
+  it('flushes staggered compatible requests within a fixed 20ms window without resetting the timer', async () => {
     const executeBatch = vi.fn(async (origins: string[]) => origins.map(origin => `译:${origin}`))
     const executeSingle = vi.fn(async (origin: string) => `单:${origin}`)
 
@@ -54,7 +54,7 @@ describe('batch translation queue', () => {
       executeSingle
     })
 
-    await vi.advanceTimersByTimeAsync(30)
+    await vi.advanceTimersByTimeAsync(8)
 
     const second = enqueueBatchTranslation({
       key: 'openai:gpt:en:zh',
@@ -63,7 +63,7 @@ describe('batch translation queue', () => {
       executeSingle
     })
 
-    await vi.advanceTimersByTimeAsync(30)
+    await vi.advanceTimersByTimeAsync(8)
 
     const third = enqueueBatchTranslation({
       key: 'openai:gpt:en:zh',
@@ -72,7 +72,7 @@ describe('batch translation queue', () => {
       executeSingle
     })
 
-    await vi.advanceTimersByTimeAsync(39)
+    await vi.advanceTimersByTimeAsync(3)
     expect(executeBatch).not.toHaveBeenCalled()
 
     await vi.advanceTimersByTimeAsync(1)
@@ -91,7 +91,7 @@ describe('batch translation queue', () => {
     expect(executeSingle).not.toHaveBeenCalled()
   })
 
-  it('uses a short 40ms rolling window by default', async () => {
+  it('uses a short 20ms fixed window by default', async () => {
     const executeBatch = vi.fn(async (origins: string[]) => origins.map(origin => `译:${origin}`))
     const executeSingle = vi.fn(async (origin: string) => `单:${origin}`)
 
@@ -102,7 +102,7 @@ describe('batch translation queue', () => {
       executeSingle
     })
 
-    await vi.advanceTimersByTimeAsync(39)
+    await vi.advanceTimersByTimeAsync(19)
     expect(executeBatch).not.toHaveBeenCalled()
     expect(executeSingle).not.toHaveBeenCalled()
 

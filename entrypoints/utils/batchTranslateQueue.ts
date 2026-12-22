@@ -30,7 +30,7 @@ interface BatchGroup {
 }
 
 export const DEFAULT_BATCH_TRANSLATION_OPTIONS: Required<BatchTranslationQueueOptions> = {
-  batchDelay: 40,
+  batchDelay: 20,
   maxItems: 4,
   maxCharacters: 6000
 };
@@ -112,11 +112,6 @@ function createGroup(item: PendingBatchItem, options: Required<BatchTranslationQ
   };
   groups.set(groupKey, group);
   return group;
-}
-
-function scheduleGroupFlush(group: BatchGroup): void {
-  clearTimeout(group.timer);
-  group.timer = setTimeout(() => flushGroup(group.groupKey), group.options.batchDelay);
 }
 
 function canJoinGroup(group: BatchGroup, item: PendingBatchItem): boolean {
@@ -216,8 +211,6 @@ export function enqueueBatchTranslation(
       flushGroup(group.groupKey);
       return;
     }
-
-    scheduleGroupFlush(group);
   });
 }
 

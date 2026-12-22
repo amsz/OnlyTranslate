@@ -74,6 +74,7 @@ import {
   cacheTranslationResult,
   cancelAllTranslations,
   canUseBatchTranslationForCurrentConfig,
+  flushPendingTranslationCount,
   isExtensionContextInvalidatedError,
   isRetryableTranslationError,
   simulateNextRuntimeUnavailableForDebug,
@@ -83,6 +84,7 @@ import { resolveTranslationDirection } from '../../entrypoints/utils/translation
 
 describe('translateApi', () => {
   beforeEach(() => {
+    flushPendingTranslationCount()
     mockConfig.count = 0
     mockConfig.useCache = true
     mockConfig.service = 'openai'
@@ -628,5 +630,45 @@ describe('translateApi', () => {
     expect(mockSendMessage).toHaveBeenNthCalledWith(3, expect.objectContaining({
       origin: 'World'
     }))
+  })
+
+  it('enables native batch translation for Microsoft service', async () => {
+    vi.useFakeTimers()
+    mockConfig.service = 'microsoft'
+    mockSendMessage.mockResolvedValueOnce(['你好', '世界'])
+
+    expect(canUseBatchTranslationForCurrentConfig(true)).toBe(true)
+
+    const first = translateText('Hello', 'Example', { allowBatch: true, useCache: false })
+    const second = translateText('World', 'Example', { allowBatch: true, useCache: false })
+
+    await vi.advanceTimersByTimeAsync(20)
+
+    await expect(Promise.all([first, second])).resolves.toEqual(['你好', '世界'])
+    expect(mockSendMessage).toHaveBeenCalledTimes(1)
+    expect(mockSendMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'BATCH_TRANSLATION',
+      origins: ['Hello', 'World'],
+    }))
+    vi.useRealTimers()
+  })
+
+  it('coalesces config.count persistence across bursts of translation requests', async () => {
+    vi.useFakeTimers()
+
+    await Promise.all([
+      translateText('First paragraph', 'Example', { useCache: false }),
+      translateText('Second paragraph', 'Example', { useCache: false }),
+      translateText('Third paragraph', 'Example', { useCache: false }),
+    ])
+
+    expect(mockConfig.count).toBe(3)
+    expect(mockStorageSetItem).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(mockStorageSetItem).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(mockStorageSetItem.mock.calls[0][1])).toMatchObject({ count: 3 })
+    vi.useRealTimers()
   })
 })

@@ -53,9 +53,41 @@ describe('selection translator activation', () => {
       hasSelection: () => true
     })
 
-    document.dispatchEvent(new Event('selectionchange'))
+    document.dispatchEvent(new MouseEvent('mouseup'))
+    document.dispatchEvent(new KeyboardEvent('keyup'))
 
     expect(activate).not.toHaveBeenCalled()
+    lifecycle.dispose()
+  })
+
+  it('does not load during mid-drag selectionchange or single-character selections', async () => {
+    const activate = vi.fn(async () => {})
+    vi.spyOn(window, 'getSelection').mockReturnValue({
+      rangeCount: 1,
+      toString: () => 'a',
+    } as unknown as Selection)
+
+    const lifecycle = setupSelectionTranslatorActivation({
+      document,
+      isEnabled: () => true,
+      activate,
+    })
+
+    document.dispatchEvent(new Event('selectionchange'))
+    document.dispatchEvent(new MouseEvent('mouseup'))
+    expect(activate).not.toHaveBeenCalled()
+
+    vi.spyOn(window, 'getSelection').mockReturnValue({
+      rangeCount: 1,
+      toString: () => 'hello',
+    } as unknown as Selection)
+
+    document.dispatchEvent(new Event('selectionchange'))
+    expect(activate).not.toHaveBeenCalled()
+
+    document.dispatchEvent(new KeyboardEvent('keyup'))
+    await Promise.resolve()
+    expect(activate).toHaveBeenCalledTimes(1)
     lifecycle.dispose()
   })
 })
