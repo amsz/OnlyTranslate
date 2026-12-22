@@ -1,4 +1,4 @@
-import { services, servicesType } from "./option";
+import { customModelString, services, servicesType } from "./option";
 import { urls } from "./constant";
 import { fetchWithCustomProviderCompatibility, isIndexTranslateRequest } from './providerCompatibility';
 import { parseBatchTranslationContent } from '../service/batch';
@@ -85,6 +85,10 @@ export async function testConnection(
       return await testMicrosoft(controller.signal);
     }
 
+    if (service === services.gemini) {
+      return await testGemini(config, controller.signal);
+    }
+
     if (servicesType.isAI(service)) {
       return await testAI(service, config, controller.signal);
     }
@@ -127,6 +131,83 @@ async function testMicrosoft(signal: AbortSignal): Promise<ConnectionTestResult>
     const translations = firstItem?.translations;
     const firstTranslation = Array.isArray(translations) ? asRecord(translations[0]) : null;
     const translatedText = typeof firstTranslation?.text === "string" ? firstTranslation.text : "";
+
+    return translationResult(translatedText);
+  } catch (error: unknown) {
+    if (isAbortError(error)) {
+      return { success: false, code: "timeout" };
+    }
+    return { success: false, code: "network-error", detail: getErrorMessage(error) };
+  }
+}
+
+async function testGemini(
+  config: TestConnectionConfig,
+  signal: AbortSignal
+): Promise<ConnectionTestResult> {
+  try {
+    const token = (config.token[services.gemini] || "").trim();
+    if (!token) {
+      return { success: false, code: "missing-token" };
+    }
+
+    const rawModel = config.model?.[services.gemini] === customModelString
+      ? config.customModel?.[services.gemini]
+      : config.model?.[services.gemini];
+    const model = typeof rawModel === "string" ? rawModel.trim() : "";
+    const proxyUrl = (config.proxy[services.gemini] || "").trim();
+
+    if (!proxyUrl && !model) {
+      return { success: false, code: "missing-model" };
+    }
+
+    const url = proxyUrl
+      || `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${token}`;
+    const systemPrompt = "你是一个专业的翻译器。请将用户的输入翻译为中文，且只能输出翻译结果，禁止输出任何拼音、解释或额外的英文字符。";
+
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [
+          { role: "user", parts: [{ text: "hello" }] },
+        ],
+      }),
+      signal,
+    });
+
+    if (!resp.ok) {
+      const errorBody = await resp.text();
+
+      if (resp.status === 401 || resp.status === 403) {
+        return { success: false, code: "auth-failed" };
+      }
+      if (resp.status === 404) {
+        return { success: false, code: "not-found" };
+      }
+
+      return {
+        success: false,
+        code: "request-failed",
+        detail: `${resp.status} ${resp.statusText} ${errorBody}`.trim(),
+      };
+    }
+
+    const result = asRecord(await readTestResponse(resp));
+    const candidates = result?.candidates;
+    const firstCandidate = Array.isArray(candidates) ? asRecord(candidates[0]) : null;
+    const content = asRecord(firstCandidate?.content);
+    const parts = content?.parts;
+    const translatedText = Array.isArray(parts)
+      ? parts
+          .map(asRecord)
+          .filter((part): part is Record<string, unknown> => part !== null && part.thought !== true && typeof part.text === "string")
+          .map(part => part.text as string)
+          .join("")
+      : "";
 
     return translationResult(translatedText);
   } catch (error: unknown) {

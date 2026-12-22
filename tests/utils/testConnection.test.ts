@@ -321,6 +321,75 @@ describe('testConnection result codes', () => {
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).model).toBe('Index-Translate-35B-A3B')
   })
 
+  it('builds the native Gemini endpoint and ignores thought parts during connection tests', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        candidates: [{
+          content: {
+            parts: [
+              { thought: true, text: 'reasoning...' },
+              { text: '你好' },
+            ],
+          },
+        }],
+      }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const config = {
+      ...baseConfig(),
+      model: { gemini: 'gemini-2.5-flash' },
+    }
+    config.token.gemini = 'gemini-key'
+
+    await expect(testConnection('gemini', config)).resolves.toEqual({
+      success: true,
+      code: 'success',
+      translatedText: '你好',
+    })
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=gemini-key',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body.contents).toEqual([{ role: 'user', parts: [{ text: 'hello' }] }])
+    expect(body.systemInstruction.parts[0].text).toContain('翻译')
+  })
+
+  it('uses a configured proxy URL and validates missing model or auth errors for Gemini', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      statusText: 'Forbidden',
+      text: async () => 'invalid key',
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const missingModelConfig = baseConfig()
+    missingModelConfig.token.gemini = 'gemini-key'
+    await expect(testConnection('gemini', missingModelConfig)).resolves.toEqual({
+      success: false,
+      code: 'missing-model',
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    const proxyConfig = baseConfig()
+    proxyConfig.token.gemini = 'gemini-key'
+    proxyConfig.proxy.gemini = 'https://proxy.example/v1beta/models/custom:generateContent'
+    await expect(testConnection('gemini', proxyConfig)).resolves.toEqual({
+      success: false,
+      code: 'auth-failed',
+    })
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://proxy.example/v1beta/models/custom:generateContent',
+      expect.any(Object),
+    )
+  })
+
   it('preserves HTTP errors from the batch test', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response('苹果是红色的。'))
