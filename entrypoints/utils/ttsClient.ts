@@ -43,7 +43,12 @@ export function stopTts(): void {
   playbackGeneration += 1
   clearAudio()
   if ('speechSynthesis' in window) window.speechSynthesis.cancel()
-  void Promise.resolve(browser.runtime.sendMessage({ type: 'TTS_STOP' })).catch(() => undefined)
+  try {
+    if (!browser.runtime?.id) return
+    void Promise.resolve(browser.runtime.sendMessage({ type: 'TTS_STOP' })).catch(() => undefined)
+  } catch {
+    // 扩展重载或卸载导致上下文失效时静默忽略。
+  }
 }
 
 function decodeAudio(base64: string): Uint8Array {

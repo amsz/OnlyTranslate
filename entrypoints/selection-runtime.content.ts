@@ -26,7 +26,11 @@ export default defineContentScript({
     if (config.disableSelectionTranslator !== true && config.selectionTranslatorMode !== 'disabled') await mountSelectionTranslator()
     window.addEventListener('beforeunload', () => {
       unmountSelectionTranslator()
-      browser.runtime.onMessage.removeListener(listener)
+      try {
+        browser.runtime.onMessage.removeListener(listener)
+      } catch {
+        // 扩展上下文失效时静默忽略清理错误。
+      }
       runtimeWindow.__onlyTranslateSelectionRuntime = false
     }, { once: true })
   }

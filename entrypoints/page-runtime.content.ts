@@ -39,7 +39,11 @@ export default defineContentScript({
     browser.runtime.onMessage.addListener(listener)
     window.addEventListener('beforeunload', () => {
       cancelAllTranslations()
-      browser.runtime.onMessage.removeListener(listener)
+      try {
+        browser.runtime.onMessage.removeListener(listener)
+      } catch {
+        // 扩展上下文失效时静默忽略清理错误。
+      }
       runtimeWindow.__onlyTranslatePageRuntime = false
     }, { once: true })
   }

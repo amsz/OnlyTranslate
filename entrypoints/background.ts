@@ -166,38 +166,60 @@ export default defineBackground({
             });
         });
 
-        // 创建右键菜单项
+        // 创建右键菜单项（MV3 Service Worker 重启时先清空再创建，避免 duplicate id 报错）
+        let contextMenusReady: Promise<void> = Promise.resolve();
         if (isContextMenuSupported) {
             try {
-                // 创建父菜单
-                browser.contextMenus.create({
-                    id: 'onlytranslate-parent',
-                    title: t('common.appName'),
-                    contexts: ['page', 'selection'],
-                });
+                const createContextMenus = async () => {
+                    try {
+                        await browser.contextMenus.removeAll();
+                    } catch {
+                        // Ignore cleanup errors on browsers without removeAll support.
+                    }
 
-                // 创建全文翻译子菜单
-                browser.contextMenus.create({
-                    id: CONTEXT_MENU_IDS.TRANSLATE_FULL_PAGE,
-                    title: t('contextMenu.translateFullPage'),
-                    parentId: 'onlytranslate-parent',
-                    contexts: ['page', 'selection'],
-                });
+                    const menuItems = [
+                        {
+                            id: 'onlytranslate-parent',
+                            title: t('common.appName'),
+                            contexts: ['page', 'selection'],
+                        },
+                        {
+                            id: CONTEXT_MENU_IDS.TRANSLATE_FULL_PAGE,
+                            title: t('contextMenu.translateFullPage'),
+                            parentId: 'onlytranslate-parent',
+                            contexts: ['page', 'selection'],
+                        },
+                        {
+                            id: CONTEXT_MENU_IDS.RESTORE_ORIGINAL,
+                            title: t('contextMenu.restoreOriginal'),
+                            parentId: 'onlytranslate-parent',
+                            contexts: ['page', 'selection'],
+                            enabled: false, // 初始状态为禁用
+                        },
+                        {
+                            id: CONTEXT_MENU_IDS.OPEN_PDF,
+                            title: t('pdf.openLink'),
+                            contexts: ['link'],
+                        },
+                    ];
 
-                // 创建撤销翻译子菜单
-                browser.contextMenus.create({
-                    id: CONTEXT_MENU_IDS.RESTORE_ORIGINAL,
-                    title: t('contextMenu.restoreOriginal'),
-                    parentId: 'onlytranslate-parent',
-                    contexts: ['page', 'selection'],
-                    enabled: false, // 初始状态为禁用
-                });
+                    for (const item of menuItems) {
+                        await new Promise<void>(resolve => {
+                            try {
+                                browser.contextMenus.create(item as any, () => {
+                                    // 读取 lastError 防止控制台输出 Unchecked runtime.lastError
+                                    void browser.runtime.lastError;
+                                    resolve();
+                                });
+                            } catch (error) {
+                                console.error('Error creating context menu item:', item.id, error);
+                                resolve();
+                            }
+                        });
+                    }
+                };
 
-                browser.contextMenus.create({
-                    id: CONTEXT_MENU_IDS.OPEN_PDF,
-                    title: t('pdf.openLink'),
-                    contexts: ['link'],
-                });
+                contextMenusReady = createContextMenus();
 
                 // 监听右键菜单点击事件
                 browser.contextMenus.onClicked.addListener((info: any, tab: any) => {
@@ -234,20 +256,21 @@ export default defineBackground({
         }
 
         // 更新右键菜单状态
-        const updateContextMenus = (tabId: number) => {
+        const updateContextMenus = async (tabId: number) => {
+            await contextMenusReady;
             const phase = translationStateMap.get(tabId);
             const isTranslated = phase === 'translated';
 
             try {
                 // 更新全文翻译菜单项
-                browser.contextMenus.update(CONTEXT_MENU_IDS.TRANSLATE_FULL_PAGE, {
+                await browser.contextMenus.update(CONTEXT_MENU_IDS.TRANSLATE_FULL_PAGE, {
                     enabled: !phase,
                     title: isTranslated
                         ? `${t('contextMenu.translateFullPage')} (${t('contextMenu.translated')})`
                         : t('contextMenu.translateFullPage')
                 });
                 // 更新撤销翻译菜单项
-                browser.contextMenus.update(CONTEXT_MENU_IDS.RESTORE_ORIGINAL, {
+                await browser.contextMenus.update(CONTEXT_MENU_IDS.RESTORE_ORIGINAL, {
                     enabled: Boolean(phase),
                     title: phase
                         ? t('contextMenu.restoreOriginal')
@@ -260,7 +283,7 @@ export default defineBackground({
 
         // 监听标签页切换事件，更新菜单状态
         browser.tabs.onActivated.addListener((activeInfo: any) => {
-            if (isContextMenuSupported) updateContextMenus(activeInfo.tabId);
+            if (isContextMenuSupported) void updateContextMenus(activeInfo.tabId);
         });
 
         // 监听标签页更新事件（页面刷新等）
@@ -268,7 +291,7 @@ export default defineBackground({
             if (changeInfo.status === 'loading') {
                 forgetLoadedContentFeatures(loadedContentFeatures, tabId)
                 translationStateMap.delete(tabId);
-                if (isContextMenuSupported && tab?.active) updateContextMenus(tabId);
+                if (isContextMenuSupported && tab?.active) void updateContextMenus(tabId);
             }
         });
 
