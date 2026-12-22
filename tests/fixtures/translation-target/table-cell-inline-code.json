@@ -1,0 +1,30 @@
+{
+  "name": "Markdown documentation table translates prose cells containing inline code while skipping code-only cells",
+  "url": "https://github.com/anthropics/claude-quickstarts/tree/main/managed-agents/knowledge-wiki",
+  "scope": "smart",
+  "html": "table-cell-inline-code.html",
+  "include": [
+    "readme-title",
+    "readme-intro",
+    "inside-heading",
+    "inline-code-cell-1",
+    "inline-code-cell-2",
+    "plain-cell"
+  ],
+  "exclude": [
+    "code-only-cell",
+    "prompts-code",
+    "analyzer-code",
+    "code-punctuation-cell",
+    "plain-code-col",
+    "highlight-cell"
+  ],
+  "textIncludes": [
+    "the consolidation method",
+    "queries SEC EDGAR",
+    "the Python packages the notebook and scripts need"
+  ],
+  "textExcludes": [
+    "should stay untouched"
+  ]
+}

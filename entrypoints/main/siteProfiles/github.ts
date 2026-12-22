@@ -1,4 +1,5 @@
 import { findMatchingElement } from '@/entrypoints/utils/common';
+import { isReadableInlineTableCell } from '@/entrypoints/main/dom';
 import { collectDomTextUnits } from '@/entrypoints/main/translationTarget/unitizer';
 import type { SiteProfile, SiteProfileMode } from './types';
 import { debugLog, isSpecialContent, matchesOrClosest } from './utils';
@@ -204,7 +205,9 @@ const GITHUB_MARKDOWN_READING_TARGET_SELECTOR = [
     '.markdown-body p',
     '.markdown-body li',
     '.markdown-body blockquote',
-    '.markdown-body figcaption'
+    '.markdown-body figcaption',
+    '.markdown-body td',
+    '.markdown-body th'
 ].join(', ');
 
 function collectGitHubReadingTargets(root: ParentNode): Element[] {
@@ -241,6 +244,9 @@ function isGitHubMarkdownReadingUnit(node: Element): boolean {
     if (node.closest('pre, code, table.highlight, table.diff-table')) return false;
 
     const tag = node.tagName.toLowerCase();
+    if (tag === 'td' || tag === 'th') {
+        return isReadableInlineTableCell(node);
+    }
     if (!['p', 'li', 'blockquote', 'figcaption', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(tag)) return false;
 
     const text = node.textContent?.replace(/\s+/g, ' ').trim() ?? '';

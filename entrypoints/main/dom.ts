@@ -1475,21 +1475,46 @@ function isInlineElement(node: Element, tag: string): boolean {
         detectChildMeta(node);
 }
 
+function hasOnlySafeInlineOrProtectedCodeChildren(node: Element): boolean {
+    return Array.from(node.querySelectorAll('*')).every(child => {
+        const childTag = child.tagName.toLowerCase();
+        const role = child.getAttribute('role')?.toLowerCase() ?? '';
+        const svgGraphic = child.namespaceURI === 'http://www.w3.org/2000/svg' && childTag !== 'foreignobject';
+        return (childTag === 'code' || isProtectedInlineElement(child) || inlineSet.has(childTag) || svgGraphic)
+            && !skipAriaRoles.has(role) && !['dialog', 'complementary', 'contentinfo'].includes(role)
+            && !child.classList.contains('sr-only') && child.getAttribute(translatedAttr) !== 'true'
+            && isSafeInlineRunElement(child, childTag, true);
+    });
+}
+
+function getUnprotectedInlineText(node: Element): string {
+    const { text, protectedInlines } = getTranslatableTextWithProtectedInline(node);
+    let unprotected = text;
+    for (const item of protectedInlines) {
+        unprotected = unprotected.replaceAll(item.placeholder, ' ');
+    }
+    return unprotected.replace(/\s+/g, ' ').trim();
+}
+
+export function isReadableInlineTableCell(node: Element): boolean {
+    const tag = node.tagName.toLowerCase();
+    if (tag !== 'td' && tag !== 'th') return false;
+    const unprotectedText = getUnprotectedInlineText(node);
+    return unprotectedText.length >= 3
+        && /\p{L}/u.test(unprotectedText)
+        && hasOnlySafeInlineOrProtectedCodeChildren(node);
+}
+
 function isInlineOnlyReadableBlock(node: Element, tag: string, scanContext?: ScanContext): boolean {
+    if ((tag === 'td' || tag === 'th') && node.querySelector(defaultKeepSelector)) {
+        return isReadableInlineTableCell(node);
+    }
     if (tag !== 'div') return false;
     // A list item may wrap a short explanation and protected inline code in a div.
     // Select the whole explanation without making code itself translatable.
     if (node.parentElement?.matches('li, dd') && node.querySelector('code')
         && Array.from(node.childNodes).filter(child => child instanceof Text).map(child => child.textContent).join('').trim().length >= 3) {
-        return Array.from(node.querySelectorAll('*')).every(child => {
-            const childTag = child.tagName.toLowerCase();
-            const role = child.getAttribute('role')?.toLowerCase() ?? '';
-            const svgGraphic = child.namespaceURI === 'http://www.w3.org/2000/svg' && childTag !== 'foreignobject';
-            return (childTag === 'code' || inlineSet.has(childTag) || svgGraphic)
-                && !skipAriaRoles.has(role) && !['dialog', 'complementary', 'contentinfo'].includes(role)
-                && !child.classList.contains('sr-only') && child.getAttribute(translatedAttr) !== 'true'
-                && isSafeInlineRunElement(child, childTag, true);
-        });
+        return hasOnlySafeInlineOrProtectedCodeChildren(node);
     }
     return getCachedProseEvidence(scanContext, node).strength === 'strong'
         && isInlineOnlyElement(node);
