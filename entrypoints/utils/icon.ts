@@ -125,7 +125,7 @@ export function insertLoadingSpinner(
 ): HTMLElement {
   const spinner = document.createElement("span");
   spinner.className = "only-translate-loading";
-  if (isCache) spinner.style.borderTop = "3px solid green"; // 存在缓存时改为绿色
+  if (isCache) spinner.style.borderTopColor = "rgba(52, 199, 145, 0.7)"; // 存在缓存时改为柔和浅绿
   
   // 异步检查动画配置
   import('@/entrypoints/utils/config').then(({ config }) => {
