@@ -25,8 +25,9 @@ const mockConfig = vi.hoisted(() => ({
   selectionTranslatorMode: 'bilingual',
   theme: 'light',
   service: 'google',
-  token: { openai: 'token' },
-  model: { openai: 'gpt-5-mini' },
+  analysisService: '',
+  token: { openai: 'token' } as Record<string, string>,
+  model: { openai: 'gpt-5-mini' } as Record<string, string>,
   customModel: {},
   customProviders: [],
   useCache: true,
@@ -130,6 +131,9 @@ describe('SelectionTranslator', () => {
     currentSelection = null
     pendingTranslations = []
     mockConfig.service = 'google'
+    mockConfig.analysisService = ''
+    mockConfig.token = { openai: 'token' }
+    mockConfig.model = { openai: 'gpt-5-mini' }
     mockConfig.ttsEngine = 'edge'
     mockSpeakText.mockReset().mockResolvedValue({ engine: 'edge', fallback: false })
     mockConfig.to = 'zh-Hans'
@@ -446,17 +450,54 @@ describe('SelectionTranslator', () => {
     expect(document.querySelector('[title="selection.model"]')).toBeNull()
   })
 
-  it('opens adaptive analysis with a configured AI service and renders its result', async () => {
+  it('opens adaptive analysis with a configured AI service without changing the translation service', async () => {
     await setSelection('ephemeral')
     await openAnalysis()
 
     expect(mockAnalyzeSelectionText).toHaveBeenCalledWith(expect.objectContaining({
       text: 'ephemeral',
       pageTitle: 'Selection test page',
-    }), expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    }), expect.objectContaining({
+      signal: expect.any(AbortSignal),
+      service: 'openai',
+    }))
     expect(document.querySelector('.fr-analysis-term-heading')?.textContent).toContain('ephemeral')
     expect(document.querySelector('.fr-analysis-result')?.textContent).toContain('短暂的')
-    expect(mockConfig.service).toBe('openai')
+    expect(mockConfig.service).toBe('google')
+  })
+
+  it('switches and persists the analysis service independently of the translation service', async () => {
+    mockConfig.token = { deepseek: 'ds-token', gemini: 'gm-token' }
+    mockConfig.model = { deepseek: 'deepseek-chat', gemini: 'gemini-2.5-flash' }
+
+    await setSelection('ephemeral')
+    await openAnalysis()
+
+    expect(mockAnalyzeSelectionText).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: 'ephemeral' }),
+      expect.objectContaining({ service: 'deepseek' }),
+    )
+    expect(mockConfig.service).toBe('google')
+
+    const select = wrapper!.get<HTMLSelectElement>('.fr-panel-footer select')
+    await select.setValue('gemini')
+    await flushPromises()
+
+    expect(mockConfig.analysisService).toBe('gemini')
+    expect(mockConfig.service).toBe('google')
+    expect(mockAnalyzeSelectionText).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: 'ephemeral' }),
+      expect.objectContaining({ service: 'gemini' }),
+    )
+
+    await setSelection('ubiquitous')
+    await openAnalysis()
+
+    expect(mockAnalyzeSelectionText).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: 'ubiquitous' }),
+      expect.objectContaining({ service: 'gemini' }),
+    )
+    expect(mockConfig.service).toBe('google')
   })
 
   it('returns to the toolbar without discarding the completed translation', async () => {
@@ -491,7 +532,7 @@ describe('SelectionTranslator', () => {
 
     expect(mockAnalyzeSelectionText).toHaveBeenCalledTimes(1)
     expect(document.querySelector('.fr-analysis-result')?.textContent).toContain('短暂的')
-    expect(mockConfig.service).toBe('openai')
+    expect(mockConfig.service).toBe('google')
 
     document.querySelector<HTMLElement>('.fr-panel-tab[data-mode="translation"]')
       ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))

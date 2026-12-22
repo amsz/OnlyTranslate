@@ -28,15 +28,16 @@ async function zhipu(message: TranslationServiceMessage): Promise<TranslationSer
     headers.append('Content-Type', 'application/json');
     headers.append('Authorization', `Bearer ${secret}`);
 
+    const service = message.service || services.zhipu;
     // 发起 fetch 请求
     const resp = await fetch(urls[services.zhipu], {
         method: method.POST,
         headers: headers,
         body: message.prompt
-            ? commonMsgTemplate(message.origin, message.targetLang, false, message.prompt)
+            ? commonMsgTemplate(message.origin, message.targetLang, false, message.prompt, undefined, service)
             : message.promptContext
-                ? commonMsgTemplate(message.origin, message.targetLang, false, undefined, message.promptContext)
-                : commonMsgTemplate(message.origin, message.targetLang, false)
+                ? commonMsgTemplate(message.origin, message.targetLang, false, undefined, message.promptContext, service)
+                : commonMsgTemplate(message.origin, message.targetLang, false, undefined, undefined, service)
     });
 
     if (resp.ok) {

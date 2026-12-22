@@ -9,9 +9,11 @@ import { isSubtitleBatchTranslationMessage, parseSubtitleTranslationContent } fr
 
 async function newapi(message: TranslationServiceMessage): Promise<TranslationServiceResult> {
     try {
+        const requestedService = message.service?.trim() || undefined;
+        const service = requestedService || config.service;
         const headers = new Headers({
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${config.token[config.service]}`
+            'Authorization': `Bearer ${config.token[service]}`
         });
 
         let url = config.newApiUrl
@@ -34,28 +36,34 @@ async function newapi(message: TranslationServiceMessage): Promise<TranslationSe
         const isSubtitleBatch = isSubtitleBatchTranslationMessage(message)
         const isBatch = isBatchTranslationMessage(message);
         if (isSubtitleBatch) {
-            logBatchTranslationRequest(config.service, message.job.entries
+            logBatchTranslationRequest(service, message.job.entries
                 .filter(entry => entry.role === 'target')
                 .map(entry => entry.text))
         }
         if (isBatch) {
-            logBatchTranslationRequest(config.service, message.origins);
+            logBatchTranslationRequest(service, message.origins);
         }
 
         const resp = await fetch(url, {
             method: method.POST,
             headers,
             body: isSubtitleBatch
-                ? commonSubtitleBatchMsgTemplate(message.job, message.fastMode)
+                ? requestedService
+                    ? commonSubtitleBatchMsgTemplate(message.job, message.fastMode, requestedService)
+                    : commonSubtitleBatchMsgTemplate(message.job, message.fastMode)
                 : isBatch
-                    ? message.promptContext
-                        ? commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode, message.promptContext)
-                        : commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode)
-                    : message.prompt
-                        ? commonMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt)
+                    ? requestedService
+                        ? commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode, message.promptContext, requestedService)
                         : message.promptContext
-                            ? commonMsgTemplate(message.origin, message.targetLang, message.fastMode, undefined, message.promptContext)
-                            : commonMsgTemplate(message.origin, message.targetLang, message.fastMode)
+                            ? commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode, message.promptContext)
+                            : commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode)
+                    : requestedService
+                        ? commonMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt, message.promptContext, requestedService)
+                        : message.prompt
+                            ? commonMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt)
+                            : message.promptContext
+                                ? commonMsgTemplate(message.origin, message.targetLang, message.fastMode, undefined, message.promptContext)
+                                : commonMsgTemplate(message.origin, message.targetLang, message.fastMode)
         });
 
         if (!resp.ok) {

@@ -15,11 +15,12 @@ import { fetchWithCustomProviderCompatibility } from '@/entrypoints/utils/provid
 
 async function common(message: TranslationServiceMessage): Promise<TranslationServiceResult> {
     try {
-
-        let token = config.token[config.service] || "";
-        let url = config.proxy[config.service] || urls[config.service];
-        const customProvider = config.service.startsWith('custom_')
-            ? config.customProviders?.find(p => p.id === config.service)
+        const requestedService = message.service?.trim() || undefined;
+        const service = requestedService || config.service;
+        let token = config.token[service] || "";
+        let url = config.proxy[service] || urls[service];
+        const customProvider = service.startsWith('custom_')
+            ? config.customProviders?.find(p => p.id === service)
             : undefined;
         
         // 从 customProviders 动态获取
@@ -36,7 +37,7 @@ async function common(message: TranslationServiceMessage): Promise<TranslationSe
             headers.append('Authorization', `Bearer ${token}`);
         }
 
-        if(config.service === services.openrouter){
+        if(service === services.openrouter){
             headers.append('HTTP-Referer', 'https://github.com/airhunter/OnlyTranslate');
             headers.append('X-Title', 'OnlyTranslate');
         }
@@ -44,28 +45,34 @@ async function common(message: TranslationServiceMessage): Promise<TranslationSe
         const isSubtitleBatch = isSubtitleBatchTranslationMessage(message)
         const isBatch = isBatchTranslationMessage(message);
         if (isSubtitleBatch) {
-            logBatchTranslationRequest(config.service, message.job.entries
+            logBatchTranslationRequest(service, message.job.entries
                 .filter(entry => entry.role === 'target')
                 .map(entry => entry.text))
         }
         if (isBatch) {
-            logBatchTranslationRequest(config.service, message.origins);
+            logBatchTranslationRequest(service, message.origins);
         }
 
         const resp = await fetchWithCustomProviderCompatibility(customProvider, url, {
             method: method.POST,
             headers,
             body: isSubtitleBatch
-                ? commonSubtitleBatchMsgTemplate(message.job, message.fastMode)
+                ? requestedService
+                    ? commonSubtitleBatchMsgTemplate(message.job, message.fastMode, requestedService)
+                    : commonSubtitleBatchMsgTemplate(message.job, message.fastMode)
                 : isBatch
-                    ? message.promptContext
-                        ? commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode, message.promptContext)
-                        : commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode)
-                    : message.prompt
-                        ? commonMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt)
+                    ? requestedService
+                        ? commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode, message.promptContext, requestedService)
                         : message.promptContext
-                            ? commonMsgTemplate(message.origin, message.targetLang, message.fastMode, undefined, message.promptContext)
-                            : commonMsgTemplate(message.origin, message.targetLang, message.fastMode)
+                            ? commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode, message.promptContext)
+                            : commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode)
+                    : requestedService
+                        ? commonMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt, message.promptContext, requestedService)
+                        : message.prompt
+                            ? commonMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt)
+                            : message.promptContext
+                                ? commonMsgTemplate(message.origin, message.targetLang, message.fastMode, undefined, message.promptContext)
+                                : commonMsgTemplate(message.origin, message.targetLang, message.fastMode)
         });
 
         if (!resp.ok) {

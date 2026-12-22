@@ -319,7 +319,7 @@ const isPanelPositionManual = ref(false)
 const isDarkTheme = ref(false)
 const activeSelectionSession = ref<SelectionSession | null>(null)
 const translationService = ref(config.service)
-const analysisService = ref(config.service)
+const analysisService = ref(config.analysisService || config.service)
 const activeService = computed({
   get: () => panelMode.value === 'analysis' ? analysisService.value : translationService.value,
   set: (service: string) => {
@@ -484,9 +484,9 @@ const availableServices = computed<ServiceOption[]>(() => {
       result.push({ value: provider.id, label: provider.name || provider.id })
     }
   }
-  if (!result.some(item => item.value === activeService.value)) {
-    const fallbackLabel = options.services.find(item => item.value === activeService.value)?.label ?? activeService.value
-    result.unshift({ value: activeService.value, label: fallbackLabel })
+  if (translationService.value && !result.some(item => item.value === translationService.value)) {
+    const fallbackLabel = options.services.find(item => item.value === translationService.value)?.label ?? translationService.value
+    result.unshift({ value: translationService.value, label: fallbackLabel })
   }
   return result
 })
@@ -496,6 +496,13 @@ const availableAnalysisServices = computed(() => (
     servicesType.isAI(service.value) && isServiceConfigured(service.value, config)
   ))
 ))
+
+const resolvePreferredAnalysisService = (): ServiceOption | undefined => (
+  availableAnalysisServices.value.find(service => service.value === config.analysisService)
+  ?? availableAnalysisServices.value.find(service => service.value === analysisService.value)
+  ?? availableAnalysisServices.value.find(service => service.value === config.service)
+  ?? availableAnalysisServices.value[0]
+)
 
 const panelServices = computed(() => (
   panelMode.value === 'analysis' ? availableAnalysisServices.value : availableServices.value
@@ -546,12 +553,6 @@ const analysisCopyText = computed(() => {
 })
 
 const saveConfig = () => storage.setItem('local:config', JSON.stringify(config))
-
-const activateService = (service: string) => {
-  if (!service || config.service === service) return
-  config.service = service
-  void saveConfig()
-}
 
 const cancelActiveTranslation = () => {
   activeTranslationRequestId += 1
@@ -634,9 +635,7 @@ const commitSelectionSession = (text: string, range: Range, event?: MouseEvent) 
   panelMode.value = 'translation'
   error.value = ''
   translationService.value = config.service
-  analysisService.value = servicesType.isAI(config.service)
-    ? config.service
-    : availableAnalysisServices.value[0]?.value ?? config.service
+  analysisService.value = resolvePreferredAnalysisService()?.value ?? ''
   showPanel.value = false
   showToolbar.value = true
 }
@@ -723,10 +722,13 @@ const getTranslation = async (useCache = config.useCache) => {
 const getAnalysis = async () => {
   const session = activeSelectionSession.value
   if (!session) return
-  if (!availableAnalysisServices.value.some(service => service.value === activeService.value)) {
+  const targetService = availableAnalysisServices.value.find(service => service.value === analysisService.value)?.value
+    ?? resolvePreferredAnalysisService()?.value
+  if (!targetService) {
     error.value = t('selection.analysisRequiresAi')
     return
   }
+  analysisService.value = targetService
 
   cancelActiveTranslation()
   const requestId = ++activeTranslationRequestId
@@ -740,7 +742,10 @@ const getAnalysis = async () => {
       text: session.text,
       surroundingContext: session.surroundingContext,
       pageTitle: session.context,
-    }, { signal: controller.signal })
+    }, {
+      signal: controller.signal,
+      service: targetService,
+    })
     if (
       controller.signal.aborted
       || requestId !== activeTranslationRequestId
@@ -780,24 +785,21 @@ const switchPanelMode = (mode: PanelMode) => {
 
   if (mode === 'translation') {
     const configuredService = availableServices.value.find(service => service.value === translationService.value)
+      ?? availableServices.value.find(service => service.value === config.service)
       ?? availableServices.value[0]
     if (configuredService) {
       translationService.value = configuredService.value
-      activateService(configuredService.value)
     }
     if (!translationResult.value) void getTranslation()
     return
   }
 
-  const configuredService = availableAnalysisServices.value.find(service => service.value === analysisService.value)
-    ?? availableAnalysisServices.value.find(service => service.value === config.service)
-    ?? availableAnalysisServices.value[0]
+  const configuredService = resolvePreferredAnalysisService()
   if (!configuredService) {
     if (!analysisResult.value) error.value = t('selection.analysisRequiresAi')
     return
   }
   analysisService.value = configuredService.value
-  activateService(configuredService.value)
   if (!analysisResult.value) void getAnalysis()
 }
 
@@ -868,8 +870,13 @@ const toggleAudio = async (text: string, event?: Event) => {
 }
 
 const handleServiceChange = async () => {
-  if (config.service !== activeService.value) {
-    config.service = activeService.value
+  if (panelMode.value === 'analysis') {
+    if (config.analysisService !== analysisService.value) {
+      config.analysisService = analysisService.value
+      await saveConfig()
+    }
+  } else if (config.service !== translationService.value) {
+    config.service = translationService.value
     await saveConfig()
   }
   regenerateCurrentResult()

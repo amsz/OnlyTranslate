@@ -138,6 +138,29 @@ describe('Gemini service adapter', () => {
     expect(mockGeminiMsgTemplate).toHaveBeenCalledWith('ephemeral', 'zh-Hans', undefined, prompt)
   })
 
+  it('uses the message service override instead of the global translation service', async () => {
+    mockConfig.service = 'google'
+    const prompt = {
+      system: 'Analyze language safely.',
+      user: 'Selected text: "ephemeral"',
+      responseFormat: 'json' as const,
+    }
+
+    await gemini({
+      type: 'SELECTION_ANALYSIS',
+      service: 'gemini',
+      origin: 'ephemeral',
+      targetLang: 'zh-Hans',
+      prompt,
+    })
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=gemini-token',
+      expect.any(Object),
+    )
+    expect(mockGeminiMsgTemplate).toHaveBeenCalledWith('ephemeral', 'zh-Hans', undefined, prompt, undefined, 'gemini')
+  })
+
   it('continues to reject ordinary batch translation messages', async () => {
     await expect(gemini({
       type: 'BATCH_TRANSLATION',

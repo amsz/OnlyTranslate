@@ -9,38 +9,46 @@ import { isSubtitleBatchTranslationMessage, parseSubtitleTranslationContent } fr
 
 async function deepseek(message: TranslationServiceMessage): Promise<TranslationServiceResult> {
     try {
+        const requestedService = message.service?.trim() || undefined;
+        const service = requestedService || config.service;
         const headers = new Headers({
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${config.token[config.service]}`
+            'Authorization': `Bearer ${config.token[service]}`
         });
 
-        const url = config.proxy[config.service] || urls[config.service];
+        const url = config.proxy[service] || urls[service];
 
         const isSubtitleBatch = isSubtitleBatchTranslationMessage(message)
         const isBatch = isBatchTranslationMessage(message);
         if (isSubtitleBatch) {
-            logBatchTranslationRequest(config.service, message.job.entries
+            logBatchTranslationRequest(service, message.job.entries
                 .filter(entry => entry.role === 'target')
                 .map(entry => entry.text))
         }
         if (isBatch) {
-            logBatchTranslationRequest(config.service, message.origins);
+            logBatchTranslationRequest(service, message.origins);
         }
 
         const resp = await fetch(url, {
             method: method.POST,
             headers,
             body: isSubtitleBatch
-                ? commonSubtitleBatchMsgTemplate(message.job, message.fastMode)
+                ? requestedService
+                    ? commonSubtitleBatchMsgTemplate(message.job, message.fastMode, requestedService)
+                    : commonSubtitleBatchMsgTemplate(message.job, message.fastMode)
                 : isBatch
-                    ? message.promptContext
-                        ? commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode, message.promptContext)
-                        : commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode)
-                    : message.prompt
-                        ? deepseekMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt)
+                    ? requestedService
+                        ? commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode, message.promptContext, requestedService)
                         : message.promptContext
-                            ? deepseekMsgTemplate(message.origin, message.targetLang, message.fastMode, undefined, message.promptContext)
-                            : deepseekMsgTemplate(message.origin, message.targetLang, message.fastMode)
+                            ? commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode, message.promptContext)
+                            : commonBatchMsgTemplate(message.origins, message.targetLang, message.fastMode)
+                    : requestedService
+                        ? deepseekMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt, message.promptContext, requestedService)
+                        : message.prompt
+                            ? deepseekMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt)
+                            : message.promptContext
+                                ? deepseekMsgTemplate(message.origin, message.targetLang, message.fastMode, undefined, message.promptContext)
+                                : deepseekMsgTemplate(message.origin, message.targetLang, message.fastMode)
         });
 
         if (!resp.ok) {

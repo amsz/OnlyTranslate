@@ -17,15 +17,16 @@ async function minimax(message: TranslationServiceMessage): Promise<TranslationS
 
     console.log(url)
 
+    const service = message.service || services.minimax;
     // 发起 fetch 请求
     const resp = await fetch(url, {
         method: method.POST,
         headers: headers,
         body: message.prompt
-            ? minimaxTemplate(message.origin, message.targetLang, message.prompt)
+            ? minimaxTemplate(message.origin, message.targetLang, message.prompt, undefined, service)
             : message.promptContext
-                ? minimaxTemplate(message.origin, message.targetLang, undefined, message.promptContext)
-                : minimaxTemplate(message.origin, message.targetLang)
+                ? minimaxTemplate(message.origin, message.targetLang, undefined, message.promptContext, service)
+                : minimaxTemplate(message.origin, message.targetLang, undefined, undefined, service)
     })
     if (resp.ok) {
         let result = await resp.json();

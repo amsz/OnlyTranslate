@@ -314,6 +314,7 @@ export interface AnalyzeSelectionOptions {
   timeout?: number;
   priority?: TranslationPriority;
   signal?: AbortSignal;
+  service?: string;
 }
 
 export async function analyzeSelectionText(
@@ -322,7 +323,8 @@ export async function analyzeSelectionText(
 ): Promise<SelectionAnalysisResult> {
   const text = typeof input.text === 'string' ? input.text.trim() : '';
   if (!text) throw new Error('Selection analysis input is empty');
-  if (!servicesType.isAI(config.service) || !isServiceConfigured(config.service, config)) {
+  const targetService = (options.service || config.analysisService || config.service || '').trim();
+  if (!targetService || !servicesType.isAI(targetService) || !isServiceConfigured(targetService, config)) {
     throw new Error(t('selection.analysisRequiresAi'));
   }
 
@@ -351,6 +353,7 @@ export async function analyzeSelectionText(
         const response = await withRequestTimeout(
           sendRuntimeMessage({
             type: 'SELECTION_ANALYSIS',
+            service: targetService,
             origin: text,
             context: input.pageTitle || '',
             sourceLang: 'auto',

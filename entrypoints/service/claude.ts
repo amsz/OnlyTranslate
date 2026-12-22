@@ -11,8 +11,10 @@ import { resolveCustomProviderEndpoint } from '@/entrypoints/utils/providerEndpo
 async function claude(message: TranslationServiceMessage): Promise<TranslationServiceResult> {
     const isSubtitleBatch = isSubtitleBatchTranslationMessage(message)
     if (!isSubtitleBatch) assertSingleTranslationMessage(message);
-    const provider = config.service.startsWith('custom_')
-        ? config.customProviders?.find(item => item.id === config.service)
+    const requestedService = message.service?.trim() || undefined
+    const service = requestedService || config.service
+    const provider = service.startsWith('custom_')
+        ? config.customProviders?.find(item => item.id === service)
         : undefined
     const token = provider?.token || config.token[services.claude] || ''
     // 构建请求头
@@ -24,19 +26,23 @@ async function claude(message: TranslationServiceMessage): Promise<TranslationSe
 
     const url = provider
         ? resolveCustomProviderEndpoint(provider)
-        : config.proxy[config.service] || urls[services.claude];
+        : config.proxy[service] || urls[services.claude];
 
     try {
         const resp = await fetch(url, {
             method: method.POST,
             headers,
             body: isSubtitleBatch
-                ? claudeSubtitleBatchMsgTemplate(message.job, message.fastMode)
-                : message.prompt
-                    ? claudeMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt)
-                    : message.promptContext
-                        ? claudeMsgTemplate(message.origin, message.targetLang, message.fastMode, undefined, message.promptContext)
-                        : claudeMsgTemplate(message.origin, message.targetLang, message.fastMode)
+                ? requestedService
+                    ? claudeSubtitleBatchMsgTemplate(message.job, message.fastMode, requestedService)
+                    : claudeSubtitleBatchMsgTemplate(message.job, message.fastMode)
+                : requestedService
+                    ? claudeMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt, message.promptContext, requestedService)
+                    : message.prompt
+                        ? claudeMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt)
+                        : message.promptContext
+                            ? claudeMsgTemplate(message.origin, message.targetLang, message.fastMode, undefined, message.promptContext)
+                            : claudeMsgTemplate(message.origin, message.targetLang, message.fastMode)
         });
 
         if (!resp.ok) {

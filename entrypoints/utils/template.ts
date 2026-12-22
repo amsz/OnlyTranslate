@@ -22,27 +22,33 @@ function resolveTranslationPrompt(
     targetLang: string,
     prompt: AiTextActionPrompt | undefined,
     promptContext: TranslationPromptContext | undefined,
+    service = config.service,
 ) {
     if (prompt) return prompt
     return renderTranslationPrompt(
         origin,
         targetLang,
         promptContext,
-        config.system_role[config.service] || defaultOption.system_role,
-        config.user_role[config.service] || defaultOption.user_role,
+        config.system_role[service] || defaultOption.system_role,
+        config.user_role[service] || defaultOption.user_role,
     )
 }
 
 // openai 格式的消息模板（通用模板）
-function applyTranslationMode(payload: Record<string, unknown>, model: string, fastMode: boolean) {
-    const thinkingWanted = !fastMode && config.thinking?.[config.service] === true
-    const customProvider = config.service.startsWith('custom_')
-        ? config.customProviders?.find(provider => provider.id === config.service)
+function applyTranslationMode(
+    payload: Record<string, unknown>,
+    model: string,
+    fastMode: boolean,
+    service = config.service,
+) {
+    const thinkingWanted = !fastMode && config.thinking?.[service] === true
+    const customProvider = service.startsWith('custom_')
+        ? config.customProviders?.find(provider => provider.id === service)
         : undefined
     const endpoint = customProvider?.url
-        || (config.service === services.newapi ? config.newApiUrl : config.proxy?.[config.service])
+        || (service === services.newapi ? config.newApiUrl : config.proxy?.[service])
         || ''
-    const provider = inferOpenAICompatibleProvider(config.service, model, endpoint)
+    const provider = inferOpenAICompatibleProvider(service, model, endpoint)
     const policy = resolveOpenAICompatibleTranslationPolicy(provider, model, thinkingWanted)
 
     delete payload.enable_thinking
@@ -63,13 +69,14 @@ export function commonMsgTemplate(
     fastMode = false,
     prompt?: AiTextActionPrompt,
     promptContext?: TranslationPromptContext,
+    service = config.service,
 ) {
     // 检测是否使用自定义模型
-    let model = config.model[config.service];
-    let customModel = config.customModel[config.service];
+    let model = config.model[service];
+    let customModel = config.customModel[service];
     
-    if (config.service.startsWith('custom_')) {
-        const provider = config.customProviders?.find(p => p.id === config.service);
+    if (service.startsWith('custom_')) {
+        const provider = config.customProviders?.find(p => p.id === service);
         if (provider) {
             model = provider.model;
             customModel = provider.customModel;
@@ -81,7 +88,7 @@ export function commonMsgTemplate(
     // 删除模型名称中的中文括号及其内容，如"gpt-4（推荐）" -> "gpt-4"
     model = model.replace(/（.*）/g, "");
 
-    const resolvedPrompt = resolveTranslationPrompt(origin, targetLang, prompt, promptContext)
+    const resolvedPrompt = resolveTranslationPrompt(origin, targetLang, prompt, promptContext, service)
 
     const payload: Record<string, unknown> = {
         'model': model,
@@ -91,7 +98,7 @@ export function commonMsgTemplate(
             {'role': 'user', 'content': resolvedPrompt.user},
         ]
     }
-    applyTranslationMode(payload, model, fastMode)
+    applyTranslationMode(payload, model, fastMode, service)
     return JSON.stringify(payload)
 }
 
@@ -100,12 +107,13 @@ export function commonBatchMsgTemplate(
     targetLang = config.to,
     fastMode = false,
     promptContext?: TranslationPromptContext,
+    service = config.service,
 ) {
-    let model = config.model[config.service];
-    let customModel = config.customModel[config.service];
+    let model = config.model[service];
+    let customModel = config.customModel[service];
 
-    if (config.service.startsWith('custom_')) {
-        const provider = config.customProviders?.find(p => p.id === config.service);
+    if (service.startsWith('custom_')) {
+        const provider = config.customProviders?.find(p => p.id === service);
         if (provider) {
             model = provider.model;
             customModel = provider.customModel;
@@ -125,16 +133,20 @@ export function commonBatchMsgTemplate(
             { 'role': 'user', 'content': prompt.user },
         ]
     }
-    applyTranslationMode(payload, model, fastMode)
+    applyTranslationMode(payload, model, fastMode, service)
     return JSON.stringify(payload)
 }
 
-export function commonSubtitleBatchMsgTemplate(job: SubtitleTranslationJob, fastMode = true) {
-    let model = config.model[config.service]
-    let customModel = config.customModel[config.service]
+export function commonSubtitleBatchMsgTemplate(
+    job: SubtitleTranslationJob,
+    fastMode = true,
+    service = config.service,
+) {
+    let model = config.model[service]
+    let customModel = config.customModel[service]
 
-    if (config.service.startsWith('custom_')) {
-        const provider = config.customProviders?.find(provider => provider.id === config.service)
+    if (service.startsWith('custom_')) {
+        const provider = config.customProviders?.find(provider => provider.id === service)
         if (provider) {
             model = provider.model
             customModel = provider.customModel
@@ -152,7 +164,7 @@ export function commonSubtitleBatchMsgTemplate(job: SubtitleTranslationJob, fast
             { role: 'user', content: prompt.user },
         ],
     }
-    applyTranslationMode(payload, model, fastMode)
+    applyTranslationMode(payload, model, fastMode, service)
     return JSON.stringify(payload)
 }
 
@@ -163,14 +175,15 @@ export function deepseekMsgTemplate(
     fastMode = false,
     prompt?: AiTextActionPrompt,
     promptContext?: TranslationPromptContext,
+    service = config.service,
 ) {
     // 检测是否使用自定义模型
-    let model = config.model[config.service] === customModelString ? config.customModel[config.service] : config.model[config.service]
+    let model = config.model[service] === customModelString ? config.customModel[service] : config.model[service]
 
     // 删除模型名称中的中文括号及其内容，如"gpt-4（推荐）" -> "gpt-4"
     model = model.replace(/（.*）/g, "");
 
-    const resolvedPrompt = resolveTranslationPrompt(origin, targetLang, prompt, promptContext)
+    const resolvedPrompt = resolveTranslationPrompt(origin, targetLang, prompt, promptContext, service)
 
     const payload: Record<string, unknown> = {
         'model': model,
@@ -180,7 +193,7 @@ export function deepseekMsgTemplate(
             {'role': 'user', 'content': resolvedPrompt.user},
         ]
     };
-    applyTranslationMode(payload, model, fastMode)
+    applyTranslationMode(payload, model, fastMode, service)
 
     return JSON.stringify(payload);
 }
@@ -192,13 +205,14 @@ export function geminiMsgTemplate(
     fastMode = false,
     prompt?: AiTextActionPrompt,
     promptContext?: TranslationPromptContext,
+    service = config.service,
 ) {
-    const model = config.model[config.service] === customModelString
-        ? config.customModel[config.service]
-        : config.model[config.service]
-    const resolvedPrompt = resolveTranslationPrompt(origin, targetLang, prompt, promptContext)
+    const model = config.model[service] === customModelString
+        ? config.customModel[service]
+        : config.model[service]
+    const resolvedPrompt = resolveTranslationPrompt(origin, targetLang, prompt, promptContext, service)
 
-    const thinkingWanted = !fastMode && config.thinking?.[config.service] === true
+    const thinkingWanted = !fastMode && config.thinking?.[service] === true
     const policy = resolveGeminiTranslationPolicy(model, thinkingWanted)
     const generationConfig: Record<string, unknown> = {
         ...(policy.thinkingConfig ? { thinkingConfig: policy.thinkingConfig } : {}),
@@ -215,12 +229,16 @@ export function geminiMsgTemplate(
     return JSON.stringify(payload)
 }
 
-export function geminiSubtitleBatchMsgTemplate(job: SubtitleTranslationJob, fastMode = true) {
-    const model = config.model[config.service] === customModelString
-        ? config.customModel[config.service]
-        : config.model[config.service]
+export function geminiSubtitleBatchMsgTemplate(
+    job: SubtitleTranslationJob,
+    fastMode = true,
+    service = config.service,
+) {
+    const model = config.model[service] === customModelString
+        ? config.customModel[service]
+        : config.model[service]
     const prompt = buildSubtitleTranslationPrompt(job)
-    const thinkingWanted = !fastMode && config.thinking?.[config.service] === true
+    const thinkingWanted = !fastMode && config.thinking?.[service] === true
     const policy = resolveGeminiTranslationPolicy(model, thinkingWanted)
     const generationConfig: Record<string, unknown> = {
         responseMimeType: 'application/json',
@@ -236,16 +254,17 @@ export function geminiSubtitleBatchMsgTemplate(job: SubtitleTranslationJob, fast
     })
 }
 
-function resolveClaudeModel(): string {
-    return resolveConfiguredTranslationModel(config.service, config)
+function resolveClaudeModel(service = config.service): string {
+    return resolveConfiguredTranslationModel(service, config)
 }
 
 function applyClaudeTranslationMode(
     payload: Record<string, unknown>,
     model: string,
     fastMode: boolean,
+    service = config.service,
 ) {
-    const thinkingWanted = !fastMode && config.thinking?.[config.service] === true
+    const thinkingWanted = !fastMode && config.thinking?.[service] === true
     const policy = resolveAnthropicTranslationPolicy(model, thinkingWanted)
     delete payload.thinking
     delete payload.output_config
@@ -261,9 +280,10 @@ export function claudeMsgTemplate(
     fastMode = false,
     prompt?: AiTextActionPrompt,
     promptContext?: TranslationPromptContext,
+    service = config.service,
 ) {
-    const model = resolveClaudeModel()
-    const resolvedPrompt = resolveTranslationPrompt(origin, targetLang, prompt, promptContext)
+    const model = resolveClaudeModel(service)
+    const resolvedPrompt = resolveTranslationPrompt(origin, targetLang, prompt, promptContext, service)
 
     const payload: Record<string, unknown> = {
         model: model,
@@ -275,12 +295,16 @@ export function claudeMsgTemplate(
             {role: "user", content: resolvedPrompt.user},
         ]
     }
-    applyClaudeTranslationMode(payload, model, fastMode)
+    applyClaudeTranslationMode(payload, model, fastMode, service)
     return JSON.stringify(payload)
 }
 
-export function claudeSubtitleBatchMsgTemplate(job: SubtitleTranslationJob, fastMode = true) {
-    const model = resolveClaudeModel()
+export function claudeSubtitleBatchMsgTemplate(
+    job: SubtitleTranslationJob,
+    fastMode = true,
+    service = config.service,
+) {
+    const model = resolveClaudeModel(service)
     const prompt = buildSubtitleTranslationPrompt(job)
     const payload: Record<string, unknown> = {
         model,
@@ -291,7 +315,7 @@ export function claudeSubtitleBatchMsgTemplate(job: SubtitleTranslationJob, fast
             { role: 'user', content: prompt.user },
         ],
     }
-    applyClaudeTranslationMode(payload, model, fastMode)
+    applyClaudeTranslationMode(payload, model, fastMode, service)
     return JSON.stringify(payload)
 }
 
@@ -358,15 +382,16 @@ export function minimaxTemplate(
     targetLang = config.to,
     prompt?: AiTextActionPrompt,
     promptContext?: TranslationPromptContext,
+    service = config.service,
 ) {
 
-    const resolvedPrompt = resolveTranslationPrompt(origin, targetLang, prompt, promptContext)
+    const resolvedPrompt = resolveTranslationPrompt(origin, targetLang, prompt, promptContext, service)
 
     return JSON.stringify({
         model: "MiniMax-Text-01",
         stream: false,
         temperature: prompt ? 0.2 : 0.7,
-        thinking: { type: config.thinking?.[config.service] ? 'adaptive' : 'disabled' },
+        thinking: { type: config.thinking?.[service] ? 'adaptive' : 'disabled' },
         messages: [
             {role: 'system', content: resolvedPrompt.system},
             {role: 'user', content: resolvedPrompt.user},

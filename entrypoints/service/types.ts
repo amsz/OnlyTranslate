@@ -9,6 +9,8 @@ export interface AiTextActionPrompt {
 }
 
 interface TranslationServiceBaseMessage {
+    /** 可选指定本次请求使用的服务 ID；未指定时默认使用全局 config.service。 */
+    service?: string;
     context?: string;
     promptContext?: TranslationPromptContext;
     sourceLang?: string;

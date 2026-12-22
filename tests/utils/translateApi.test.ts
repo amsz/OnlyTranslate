@@ -10,6 +10,7 @@ const mockConfig = vi.hoisted(() => ({
   count: 0,
   useCache: true,
   service: 'openai',
+  analysisService: '',
   to: 'zh-Hans',
   token: {
     openai: 'test-token'
@@ -85,6 +86,7 @@ describe('translateApi', () => {
     mockConfig.count = 0
     mockConfig.useCache = true
     mockConfig.service = 'openai'
+    mockConfig.analysisService = ''
     mockConfig.to = 'zh-Hans'
     mockConfig.token = {
       openai: 'test-token'
@@ -166,6 +168,7 @@ describe('translateApi', () => {
     expect(mockEnqueueTranslation).toHaveBeenCalledWith(expect.any(Function), { priority: 'high' })
     expect(mockSendMessage).toHaveBeenCalledWith(expect.objectContaining({
       type: 'SELECTION_ANALYSIS',
+      service: 'openai',
       origin: 'behind',
       context: 'Example article',
       sourceLang: 'auto',
@@ -188,6 +191,32 @@ describe('translateApi', () => {
 
     expect(mockEnqueueTranslation).not.toHaveBeenCalled()
     expect(mockSendMessage).not.toHaveBeenCalled()
+  })
+
+  it('uses an explicit or persisted analysis service while translation uses a non-AI service', async () => {
+    mockConfig.service = 'google'
+    mockConfig.analysisService = 'openai'
+    mockSendMessage.mockResolvedValue(JSON.stringify({ kind: 'term', term: 'behind', definition: '在……后面' }))
+
+    await expect(analyzeSelectionText({ text: 'behind' })).resolves.toMatchObject({
+      kind: 'term',
+      term: 'behind',
+    })
+    expect(mockSendMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: 'SELECTION_ANALYSIS',
+      service: 'openai',
+    }))
+
+    mockConfig.token.deepseek = 'deepseek-token'
+    mockConfig.model.deepseek = 'deepseek-chat'
+    await expect(analyzeSelectionText({ text: 'behind' }, { service: 'deepseek' })).resolves.toMatchObject({
+      kind: 'term',
+      term: 'behind',
+    })
+    expect(mockSendMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: 'SELECTION_ANALYSIS',
+      service: 'deepseek',
+    }))
   })
 
   it('normalizes nullish input to an empty result without sending a request', async () => {

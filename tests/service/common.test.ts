@@ -238,6 +238,27 @@ describe('common OpenAI-compatible service adapter', () => {
     expect(mockCommonMsgTemplate).toHaveBeenCalledWith('ephemeral', 'zh-Hans', undefined, prompt)
   })
 
+  it('uses the message service override instead of the global translation service', async () => {
+    mockConfig.service = 'google'
+    const prompt = {
+      system: 'Analyze language safely.',
+      user: 'Selected text: "ephemeral"',
+      responseFormat: 'json' as const,
+    }
+
+    await common({
+      type: 'SELECTION_ANALYSIS',
+      service: 'openai',
+      origin: 'ephemeral',
+      targetLang: 'zh-Hans',
+      prompt,
+    })
+
+    const [, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit]
+    expect((init.headers as Headers).get('Authorization')).toBe('Bearer test-token')
+    expect(mockCommonMsgTemplate).toHaveBeenCalledWith('ephemeral', 'zh-Hans', undefined, prompt, undefined, 'openai')
+  })
+
   it('logs batch request stats in development', async () => {
     vi.stubEnv('NODE_ENV', 'development')
     const consoleInfo = vi.spyOn(console, 'info').mockImplementation(() => {})

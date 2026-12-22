@@ -39,6 +39,7 @@ export class Config {
     style: number;
     display: number = 1;
     service: string;
+    analysisService: string; // 划词解析独立使用的 AI 服务；空字符串表示自动沿用当前或首个已配置的 AI 服务
     token: IMapping;
     ak: string;
     sk: string;
@@ -97,6 +98,7 @@ export class Config {
         this.display = defaultOption.display;
         this.hotkey = defaultOption.hotkey;
         this.service = defaultOption.service;
+        this.analysisService = '';
         this.token = {};
         this.ak = '';
         this.sk = '';

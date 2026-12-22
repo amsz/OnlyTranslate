@@ -63,22 +63,32 @@ function countTranslationCharacters(message: any): number {
     return 0
 }
 
-function resolveDiagnosticService(): string {
-    return servicesType.isCustom(config.service) ? 'custom' : config.service
+function resolveMessageService(message: any): string {
+    return typeof message?.service === 'string' && message.service.trim()
+        ? message.service.trim()
+        : config.service
 }
 
-function resolveDiagnosticModel(): string {
-    if (servicesType.isCustom(config.service)) return 'custom'
-    const configuredModel = config.model?.[config.service]
+function resolveDiagnosticService(service = config.service): string {
+    return servicesType.isCustom(service) ? 'custom' : service
+}
+
+function resolveDiagnosticModel(service = config.service): string {
+    if (servicesType.isCustom(service)) return 'custom'
+    const configuredModel = config.model?.[service]
     if (configuredModel === customModelString) return 'custom'
-    return resolveConfiguredTranslationModel(config.service, config) || 'none'
+    return resolveConfiguredTranslationModel(service, config) || 'none'
 }
 
-function runTranslationWithDiagnostics(serviceHandler: (message: any) => Promise<any>, message: any) {
+function runTranslationWithDiagnostics(
+    serviceHandler: (message: any) => Promise<any>,
+    message: any,
+    service = config.service,
+) {
     const startedAt = Date.now()
     const diagnostics = message.diagnostics as TranslationDiagnosticMetadata | undefined
-    const diagnosticService = resolveDiagnosticService()
-    const diagnosticModel = resolveDiagnosticModel()
+    const diagnosticService = resolveDiagnosticService(service)
+    const diagnosticModel = resolveDiagnosticModel(service)
     const request = serviceHandler(message)
     if (!diagnostics) return request
 
@@ -420,22 +430,23 @@ export default defineBackground({
                 return undefined;
             }
 
-            // 处理普通翻译请求
-            const customProvider = servicesType.isCustom(config.service)
-                ? config.customProviders?.find(provider => provider.id === config.service)
+            // 处理普通翻译及解析请求
+            const requestedService = resolveMessageService(message)
+            const customProvider = servicesType.isCustom(requestedService)
+                ? config.customProviders?.find(provider => provider.id === requestedService)
                 : undefined
             const handlerKey = customProvider && getCustomProviderProtocol(customProvider) === 'anthropic'
                 ? services.claude
-                : servicesType.isCustom(config.service)
+                : servicesType.isCustom(requestedService)
                     ? services.openai
-                    : config.service
+                    : requestedService
             const serviceHandler = _service[handlerKey];
 
             if (!serviceHandler) {
-                return Promise.reject(new Error(`Unsupported translation service: ${config.service}`));
+                return Promise.reject(new Error(`Unsupported translation service: ${requestedService}`));
             }
 
-            return runTranslationWithDiagnostics(serviceHandler, message);
+            return runTranslationWithDiagnostics(serviceHandler, message, requestedService);
         });
     }
 });

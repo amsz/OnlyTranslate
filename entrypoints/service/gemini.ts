@@ -12,22 +12,28 @@ async function gemini(message: TranslationServiceMessage): Promise<TranslationSe
     const isSubtitleBatch = isSubtitleBatchTranslationMessage(message)
     if (!isSubtitleBatch) assertSingleTranslationMessage(message);
 
-    let model = config.model[config.service] === customModelString ? config.customModel[config.service] : config.model[config.service]
+    const requestedService = message.service?.trim() || undefined
+    const service = requestedService || config.service
+    let model = config.model[service] === customModelString ? config.customModel[service] : config.model[service]
 
     // 判断是否使用代理
-    let url: string = config.proxy[config.service] ?
-        config.proxy[config.service] : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${config.token[config.service]}`;
+    let url: string = config.proxy[service] ?
+        config.proxy[service] : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${config.token[service]}`;
 
     const resp = await fetch(url, {
         method: method.POST,
         headers: {'Content-Type': 'application/json'},
         body: isSubtitleBatch
-            ? geminiSubtitleBatchMsgTemplate(message.job, message.fastMode)
-            : message.prompt
-                ? geminiMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt)
-                : message.promptContext
-                    ? geminiMsgTemplate(message.origin, message.targetLang, message.fastMode, undefined, message.promptContext)
-                    : geminiMsgTemplate(message.origin, message.targetLang, message.fastMode),
+            ? requestedService
+                ? geminiSubtitleBatchMsgTemplate(message.job, message.fastMode, requestedService)
+                : geminiSubtitleBatchMsgTemplate(message.job, message.fastMode)
+            : requestedService
+                ? geminiMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt, message.promptContext, requestedService)
+                : message.prompt
+                    ? geminiMsgTemplate(message.origin, message.targetLang, message.fastMode, message.prompt)
+                    : message.promptContext
+                        ? geminiMsgTemplate(message.origin, message.targetLang, message.fastMode, undefined, message.promptContext)
+                        : geminiMsgTemplate(message.origin, message.targetLang, message.fastMode),
     });
     if (resp.ok) {
         let result = await resp.json();
