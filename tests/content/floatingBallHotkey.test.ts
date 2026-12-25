@@ -114,6 +114,26 @@ describe('floating ball hotkey', () => {
     expect(dispatchToggleEvent).toHaveBeenCalledTimes(1)
   })
 
+  it('ignores synthetic autofill keyboard events without a key value', () => {
+    const dispatchToggleEvent = vi.fn()
+    lifecycle = setupFloatingBallHotkey({
+      config: { floatingBallHotkey: 'Alt+T', on: true },
+      document,
+      window,
+      navigator: { platform: 'Win32' },
+      isTrustedEvent: () => true,
+      dispatchToggleEvent
+    })
+
+    const down = new Event('keydown', { bubbles: true })
+    const up = new Event('keyup', { bubbles: true })
+    expect(() => {
+      document.dispatchEvent(down)
+      document.dispatchEvent(up)
+    }).not.toThrow()
+    expect(dispatchToggleEvent).not.toHaveBeenCalled()
+  })
+
   it('does not dispatch when the extension is disabled', () => {
     const dispatchToggleEvent = vi.fn()
     lifecycle = setupFloatingBallHotkey({

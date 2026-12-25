@@ -93,7 +93,7 @@ function addKeyboardEventParts(event: KeyboardEvent, pressedKeys: Set<string>, i
   if (event.metaKey && !isMac) pressedKeys.add('control')
   if (event.shiftKey) pressedKeys.add('shift')
 
-  const key = event.key.toLowerCase()
+  const key = event.key?.toLowerCase() ?? ''
   const code = event.code?.toLowerCase()
 
   if (code && code.startsWith('key')) {
@@ -108,7 +108,7 @@ function addKeyboardEventParts(event: KeyboardEvent, pressedKeys: Set<string>, i
 }
 
 function removeKeyboardEventParts(event: KeyboardEvent, pressedKeys: Set<string>) {
-  const releasedKey = event.key.toLowerCase()
+  const releasedKey = event.key?.toLowerCase() ?? ''
   const releasedCode = event.code?.toLowerCase()
 
   if (releasedCode && releasedCode.startsWith('key')) {

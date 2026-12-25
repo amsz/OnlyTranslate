@@ -218,9 +218,10 @@ export function matchesHotkey(event: KeyboardEvent, parsedHotkey: ParsedHotkey):
     if (!actualModifiers.has(modifier)) return false;
   }
 
-  // 检查普通按键
-  const eventKey = event.key.toLowerCase();
+  // 检查普通按键（如浏览器自动填充派发的合成事件可能缺少 event.key）
+  const eventKey = event.key?.toLowerCase() ?? '';
   const eventCode = event.code?.toLowerCase();
+  if (!eventKey && !eventCode) return false;
   
   // 处理特殊按键映射
   const keyMappings: Record<string, string[]> = {

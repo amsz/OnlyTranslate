@@ -89,7 +89,7 @@ export function setupFloatingBallHotkey(options: FloatingBallHotkeyOptions): Flo
     if (event.metaKey && !isMac) hotkeysPressed.add('control')
     if (event.shiftKey) hotkeysPressed.add('shift')
 
-    const key = event.key.toLowerCase()
+    const key = event.key?.toLowerCase() ?? ''
     const code = event.code?.toLowerCase()
 
     if (code && code.startsWith('key')) {
@@ -130,7 +130,7 @@ export function setupFloatingBallHotkey(options: FloatingBallHotkeyOptions): Flo
 
   const keyupHandler = (event: KeyboardEvent) => {
     if (!isTrustedEvent(event)) return
-    const releasedKey = event.key.toLowerCase()
+    const releasedKey = event.key?.toLowerCase() ?? ''
     const releasedCode = event.code?.toLowerCase()
 
     if (releasedCode && releasedCode.startsWith('key')) {
